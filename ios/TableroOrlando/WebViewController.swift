@@ -101,7 +101,19 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
         web.evaluateJavaScript(code, completionHandler: nil)
     }
 
+    /// Batería del iPad: la barra de estado está oculta, así que se muestra en el tablero.
+    @objc private func sendBattery() {
+        let device = UIDevice.current
+        let charging = device.batteryState == .charging || device.batteryState == .full
+        js("window.__batt&&window.__batt({level:\(device.batteryLevel),charging:\(charging)})")
+    }
+
     private func wireBridges() {
+        UIDevice.current.isBatteryMonitoringEnabled = true
+        for name in [UIDevice.batteryLevelDidChangeNotification, UIDevice.batteryStateDidChangeNotification,
+                     UIApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(self, selector: #selector(sendBattery), name: name, object: nil)
+        }
         radio.onEvent = { [weak self] event in
             self?.js("window.__nativeAudioEvent&&window.__nativeAudioEvent('\(event)')")
         }
@@ -141,6 +153,8 @@ final class WebViewController: UIViewController, WKNavigationDelegate, WKUIDeleg
             location.start()
         case "geo.stop":
             location.stop()
+        case "ready":
+            sendBattery()
         case "obd.start":
             obd.start()
         case "obd.scan":

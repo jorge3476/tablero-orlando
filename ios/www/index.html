@@ -39,6 +39,12 @@ body.light dialog::backdrop{background:rgba(30,36,44,.35)}
 .pyp .top{justify-content:center}
 /* temperatura en el encabezado */
 #temp{font-family:var(--display);font-size:22px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+#ipad{display:inline-flex;align-items:center;gap:6px;font-size:15px;font-weight:600;color:var(--text);white-space:nowrap;font-variant-numeric:tabular-nums}
+#ipad[hidden]{display:none}
+#ipad i{position:relative;width:26px;height:13px;border:1.5px solid var(--muted);border-radius:4px;padding:1.5px;box-sizing:border-box}
+#ipad i::after{content:"";position:absolute;right:-4px;top:3px;width:2px;height:4px;border-radius:0 1px 1px 0;background:var(--muted)}
+#ipad u{display:block;height:100%;border-radius:1.5px;background:var(--text)}
+#ipad.chg u{background:var(--good)} #ipad.low u{background:var(--crit)} #ipad.low{color:var(--crit)}
 #temp small{font-family:var(--body);font-size:15px;font-weight:400;color:var(--muted);margin-left:4px}
 .btn.icon{font-size:26px;min-width:64px;padding:0 14px}
 *{box-sizing:border-box;margin:0}
@@ -70,6 +76,7 @@ body.night .ctitle{color:var(--muted)}
 #clock{font-family:var(--display);font-size:24px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
 #date{font-size:15px;color:var(--muted);white-space:nowrap}
 @media (orientation:portrait){#date{display:none}#netTxt{display:none}}
+body.native #modeBtn{display:none}
 .speedcard{grid-area:sp;align-items:center;justify-content:space-between;background:radial-gradient(120% 80% at 50% 100%,var(--spglow) 0%,var(--panel) 60%)}
 .speed{font-family:var(--display);font-weight:600;font-size:clamp(84px,16vh,150px);line-height:.9;font-variant-numeric:tabular-nums;text-align:center}
 .unit{font-family:var(--display);font-size:22px;color:var(--muted);letter-spacing:.12em;text-align:center}
@@ -259,7 +266,7 @@ body.night .ctrl button.play{color:#020a12}
 <div class="app">
   <header>
     <b>CHEVROLET ORLANDO</b>
-    <span class="hr"><span id="net"><i class="dot ok" id="netDot"></i><span id="netTxt">En línea</span></span><span id="clock">--:--</span><span id="date"></span><span id="temp" hidden></span></span>
+    <span class="hr"><span id="net"><i class="dot ok" id="netDot"></i><span id="netTxt">En línea</span></span><span id="clock">--:--</span><span id="date"></span><span id="temp" hidden></span><span id="ipad" role="img" hidden><i><u></u></i><span></span></span></span>
     <span class="hr"><button class="chip alert" id="alertBtn" hidden>Avisos</button><button class="chip" id="modeBtn" aria-pressed="true">Modo demo</button><button class="chip" id="setBtn" aria-label="Ajustes">Ajustes</button></span>
   </header>
 
@@ -328,10 +335,14 @@ body.night .ctrl button.play{color:#020a12}
 
 <dialog id="dlg">
   <h2>Registrar tanqueo</h2>
-  <label for="fKm">Kilómetros desde el tanqueo anterior</label>
-  <input id="fKm" type="number" inputmode="decimal" placeholder="420">
   <label for="fGal">Galones que echaste</label>
-  <input id="fGal" type="number" inputmode="decimal" placeholder="12.1">
+  <input id="fGal" type="number" inputmode="decimal" placeholder="8.5">
+  <label for="fFull">¿El tanque quedó lleno?</label>
+  <select id="fFull"><option value="1">Sí, quedó lleno</option><option value="0">No, solo una parte</option></select>
+  <label for="fKm">Km recorridos desde el último registro</label>
+  <input id="fKm" type="number" inputmode="decimal">
+  <p class="psub">La app los cuenta sola. Corrígelos solo si sabes que están mal.</p>
+  <p id="fMsg" role="status"></p>
   <div class="row"><button class="btn" id="fCancel" style="border-color:var(--line);color:var(--muted)">Cancelar</button><button class="btn solid" id="fSave">Guardar</button></div>
 </dialog>
 
@@ -370,7 +381,7 @@ body.night .ctrl button.play{color:#020a12}
   </div>
 
   <h3>Mantenimiento</h3>
-  <p>Pon el kilometraje del odómetro. El tablero suma los km del GPS y te avisa 300 km antes de cada servicio. Corrígelo cuando quieras.</p>
+  <p>Pon el kilometraje del odómetro. El tablero le suma lo que andes y te avisa 300 km antes de cada servicio. Corrígelo cuando quieras.</p>
   <label for="odoIn">Kilometraje actual</label>
   <input id="odoIn" type="number" inputmode="numeric" placeholder="125000">
   <div id="mantList"></div>
@@ -480,7 +491,7 @@ body.night .ctrl button.play{color:#020a12}
       S.speed += (target-S.speed)*.25;
     }
     var obdLive=S.obdLiveAt&&Date.now()-S.obdLiveAt<15000;   // con escáner, la distancia la cuenta el iPad aparte
-    var km = obdLive?0:S.speed/3600; S.trip += km; if(!(S.fuelObdAt&&Date.now()-S.fuelObdAt<60000)) S.fuel = Math.max(0,S.fuel - km/S.kmgal);
+    var km = obdLive?0:S.speed/3600; if(S.demo) S.trip += km; if(!(S.fuelObdAt&&Date.now()-S.fuelObdAt<60000)) S.fuel = Math.max(0,S.fuel - km/S.kmgal);
     if (++tick % 15 === 0) saveCar();
     renderCar(); renderProgress(); drawMap();
   },1000);
@@ -492,19 +503,54 @@ body.night .ctrl button.play{color:#020a12}
       if(!navigator.geolocation){return;}
       try{ watch = navigator.geolocation.watchPosition(function(p){
         S.demo=false; if(!(S.obdAt&&Date.now()-S.obdAt<4000)) S.speed=Math.max(0,(p.coords.speed||0)*3.6); S.lat=p.coords.latitude; S.lon=p.coords.longitude; S.acc=p.coords.accuracy; if(p.coords.heading!=null&&!isNaN(p.coords.heading)&&S.speed>3)S.heading=p.coords.heading; renderCar(); if(window.navOnFix)window.navOnFix();
-      },function(){S.demo=true;$('gpsState').textContent='Sin permiso';},{enableHighAccuracy:true,maximumAge:1000}); }catch(e){}
+      },function(){S.demo=!NATIVE;$('gpsState').textContent='Sin permiso';},{enableHighAccuracy:true,maximumAge:1000}); }catch(e){}
     } else { if(watch!==null){navigator.geolocation.clearWatch(watch);} S.demo=true; renderCar(); }
   };
 
   /* Tanqueo */
   var dlg=$('dlg');
-  $('refuelBtn').onclick=function(){ try{dlg.showModal();}catch(e){dlg.setAttribute('open','');} };
+  // Acumulado desde el último tanque lleno: km, galones de tanqueos parciales y si hubo un lleno de partida
+  var FILL={km:0,gal:0,full:false}; try{ FILL=JSON.parse(lsGet('fill')||'null')||FILL; }catch(e){}
+  function saveFill(){lsSet('fill',JSON.stringify(FILL));}
+  var TRIP_AT=0;
+  try{ var tr0=JSON.parse(lsGet('trip')||'null'); if(tr0&&Date.now()-tr0.at<4*3600e3){S.trip=tr0.km;TRIP_AT=tr0.at;} }catch(e){}
+  // Única puerta de entrada de los km reales: viaje, tanqueo y kilometraje del carro, guardados al instante
+  function addKm(dk){
+    if(TRIP_AT&&Date.now()-TRIP_AT>4*3600e3) S.trip=0;   // más de 4 h sin moverse: viaje nuevo
+    TRIP_AT=Date.now(); S.trip+=dk; lsSet('trip',JSON.stringify({km:S.trip,at:TRIP_AT}));
+    FILL.km+=dk; saveFill();
+    if(MANT.odo!=null&&!S.odoReal){ MANT.odo+=dk; saveMant(); }
+  }
+  function fillCalc(){
+    var gal=parseFloat($('fGal').value), km=parseFloat($('fKm').value), full=$('fFull').value==='1';
+    var edited=$('fKm').value!==$('fKm').dataset.auto, r={gal:gal,km:km>=0?km:FILL.km,full:full,kmgal:null};
+    if(gal>0&&full&&(FILL.full||edited)&&r.km>0){ var v=r.km/(FILL.gal+gal); r.kmgal=v; r.ok=v>=8&&v<=90; }
+    return r;
+  }
+  function fillMsg(){
+    var r=fillCalc();
+    $('fMsg').textContent = !(r.gal>0) ? 'Escribe los galones; lo demás ya está listo.'
+      : !r.full ? 'Se suma al próximo tanque lleno. El consumo se mide de lleno a lleno.'
+      : r.kmgal==null ? 'Este será el punto de partida: el consumo se mide en el próximo tanque lleno.'
+      : r.ok ? 'Consumo medido: '+r.kmgal.toFixed(1)+' km por galón.'
+      : 'Da '+r.kmgal.toFixed(1)+' km por galón, que no parece real. Revisa los datos; si guardas así, no se usa para el consumo.';
+  }
+  ['fGal','fKm','fFull'].forEach(function(i){ $(i).addEventListener('input',fillMsg); });
+  $('refuelBtn').onclick=function(){
+    $('fGal').value=''; $('fKm').value=$('fKm').dataset.auto=String(Math.round(FILL.km));
+    var live=S.fuelObdAt&&Date.now()-S.fuelObdAt<60000;
+    $('fFull').value = live&&S.fuel/TANK<.85 ? '0':'1'; fillMsg();
+    try{dlg.showModal();}catch(e){dlg.setAttribute('open','');}
+  };
   $('fCancel').onclick=function(){dlg.close();};
   $('fSave').onclick=function(){
-    var km=parseFloat($('fKm').value), gal=parseFloat($('fGal').value);
-    if(km>0 && gal>0){ S.kmgal=km/gal; S.fuel=TANK; S.trip=0; saveCar(); }
-    if(window.__consReset) window.__consReset();
-    dlg.close(); renderCar();
+    var r=fillCalc(); if(!(r.gal>0)){ fillMsg(); $('fGal').focus(); return; }
+    if(r.full){
+      if(r.ok) S.kmgal=r.kmgal;
+      S.fuel=TANK; FILL={km:0,gal:0,full:true};
+      if(window.__consReset) window.__consReset();
+    } else { S.fuel=Math.min(TANK,S.fuel+r.gal); FILL.gal+=r.gal; FILL.km=r.km; }
+    saveFill(); saveCar(); dlg.close(); renderCar();
   };
 
   /* ---------- navegación por enlaces profundos ---------- */
@@ -926,7 +972,7 @@ body.night .ctrl button.play{color:#020a12}
   /* Reglas para carros particulares, consultadas el 10 de noviembre de 2026.
      Cuando una alcaldía cambie la rotación, se actualiza este bloque. */
   var CITIES={
-    villavicencio:{name:'Villavicencio',hours:[[390,570],[1020,1200]],map:{1:[5,6],2:[7,8],3:[9,0],4:[1,2],5:[3,4]},until:'2026-12-22',
+    villavicencio:{name:'Villavicencio',hours:[[390,570],[1020,1200]],map:{1:[5,6],2:[7,8],3:[9,0],4:[1,2],5:[3,4]},until:'2026-12-22',pause:true,
       note:'Decreto 015 de 2026. Aplica dentro del polígono definido por la Secretaría de Movilidad; las vías que lo bordean, como la Avenida 40 y la vía al Llano, se pueden usar.'},
     bogota:{name:'Bogotá',hours:[[360,1260]],parity:{odd:[6,7,8,9,0],even:[1,2,3,4,5]},until:null,
       note:'Días impares: restricción para placas 6, 7, 8, 9 y 0. Días pares: 1, 2, 3, 4 y 5. Hay jornadas extraordinarias que este tablero no conoce.'},
@@ -965,8 +1011,10 @@ body.night .ctrl button.play{color:#020a12}
     return PAIRS[(((i0+wk)%5)+5)%5];
   }
   function hoursFor(c,d){ return (d.getDay()===6&&c.sat)?c.sat.hours:c.hours; }
+  // el decreto venció y la ciudad queda sin medida hasta que salga uno nuevo
+  function paused(c,d){ var u=c.pause&&parseYmd(c.until); return !!u&&d>u; }
   function restricted(c,d,dig){
-    if(c.none) return false;
+    if(c.none||paused(c,d)) return false;
     var w=d.getDay(); if(w===0||isFestivo(d)) return false;
     if(w===6) return !!c.sat && satDigits(c,d).indexOf(dig)>-1;
     if(c.parity) return (d.getDate()%2===1?c.parity.odd:c.parity.even).indexOf(dig)>-1;
@@ -1011,6 +1059,8 @@ body.night .ctrl button.play{color:#020a12}
       if(cur){cls='crit';state='Pico y placa ahora';detail='Hasta las '+h12(cur[1])+'. Hoy: '+hoursTxt(hrs)+'.';}
       else if(later){cls='warn';state='Hoy tienes pico y placa';detail='Empieza a las '+h12(later[0])+'. Horario: '+hoursTxt(hrs)+'.';}
       else {state='Ya terminó el pico y placa de hoy';detail='Hoy fue de '+hoursTxt(hrs)+'.';}
+    } else if(paused(c,t)){
+      state='Sin pico y placa'; detail='La medida terminó el '+fShort(parseYmd(c.until))+'.';
     } else if(c.none){
       state='Sin pico y placa'; detail='Esta ciudad no tiene restricción para carros particulares.';
     } else {
@@ -1021,7 +1071,8 @@ body.night .ctrl button.play{color:#020a12}
     var d=addDays(t,1),k=0; while(k<40&&!restricted(c,d,PLATE)){d=addDays(d,1);k++;}
     var nextTxt = k<40 ? 'Próximo para placa '+PLATE+': '+fLong(d)+'.' : '';
     var u=parseYmd(c.until);
-    if(u && t>u){ nx.className='psub stale'; nx.textContent='Estas reglas vencieron el '+fShort(u)+'. Hay que actualizar el tablero.'; }
+    if(paused(c,t)){ nx.className='psub'; nx.textContent='Vuelve cuando la Alcaldía saque el decreto de 2027. Pendiente de esa noticia.'; }
+    else if(u && t>u){ nx.className='psub stale'; nx.textContent='Estas reglas vencieron el '+fShort(u)+'. Hay que actualizar el tablero.'; }
     else { nx.className='psub'; nx.textContent=nextTxt+(u&&daysBetween(t,u)<=10?' Las reglas actuales vencen el '+fShort(u)+'.':''); }
   }
   function openDlg(d){try{d.showModal();}catch(e){d.setAttribute('open','');}}
@@ -1032,7 +1083,7 @@ body.night .ctrl button.play{color:#020a12}
       var c=CITIES[id], b=document.createElement('button'), t=today0();
       b.setAttribute('aria-current', id===VIEW);
       b.innerHTML='<b></b><span></span>'; b.firstChild.textContent=c.name+(id===MAIN?' (principal)':'');
-      b.lastChild.textContent=c.none?'Sin pico y placa':restricted(c,t,PLATE)?'Hoy tienes pico y placa':'Hoy libre';
+      b.lastChild.textContent=c.none||paused(c,t)?'Sin pico y placa':restricted(c,t,PLATE)?'Hoy tienes pico y placa':'Hoy libre';
       b.onclick=function(){VIEW=id;renderPico();drawCities();};
       box.appendChild(b);
     });
@@ -1200,9 +1251,10 @@ body.night .ctrl button.play{color:#020a12}
     var tc=document.querySelector('meta[name=theme-color]'); if(tc) tc.content=light?'#dde2e7':'#0b0d10';
     if(window.mapTheme) window.mapTheme(light);
   }
+  var gpsKm=0;
   setInterval(function(){
     if(!S.demo){
-      if(MANT.odo!=null&&!(S.obdLiveAt&&Date.now()-S.obdLiveAt<15000)){MANT.odo+=S.speed/3600; if(tk%20===0)saveMant();}
+      if(!(S.obdLiveAt&&Date.now()-S.obdLiveAt<15000)){ gpsKm+=S.speed/3600; if(gpsKm>=.05){ addKm(gpsKm); gpsKm=0; } }
       if(S.speed>10){ if(!driving){driving=true; [sd,$('dlg'),cd].forEach(function(d){if(d.open)d.close();});} slowSecs=0; }
       else if(S.speed<3 && driving){ if(++slowSecs>=5){driving=false; if(pendingAlert)showAlerts();} }
     } else if(driving){ driving=false; }
@@ -1421,7 +1473,7 @@ body.night .ctrl button.play{color:#020a12}
   /* ======================================================
      Respaldo y restauración de datos
      ====================================================== */
-  var BK_KEYS=['helloName','cons','fuelCal','radio_v','radio_favs','musicSrc','clock24','tank','fuel','kmgal','plate','mainCity','night','docs','mant','favs','ppHidden','tt_key','tt_traffic','sp_cid'];
+  var BK_KEYS=['helloName','fill','cons','fuelCal','radio_v','radio_favs','musicSrc','clock24','tank','fuel','kmgal','plate','mainCity','night','docs','mant','favs','ppHidden','tt_key','tt_traffic','sp_cid'];
   function bkMake(){var o={app:'tablero-orlando',v:1,fecha:new Date().toISOString(),datos:{}};BK_KEYS.forEach(function(k){var v=lsGet(k);if(v!==null)o.datos[k]=v;});return JSON.stringify(o);}
   function bkMsg(t){$('bkMsg').textContent=t;}
   function bkApply(txt){
@@ -1486,6 +1538,13 @@ body.night .ctrl button.play{color:#020a12}
   $('tWaze').onclick=function(){extNav('waze');};
   $('tGmaps').onclick=function(){extNav('gmaps');};
 
+  /* ---------- batería del iPad (solo en la app: Safari no la comparte) ---------- */
+  window.__batt=function(b){
+    var e=$('ipad'), n=Math.round(b.level*100); e.hidden=!(b.level>=0); if(e.hidden) return;
+    e.className=b.charging?'chg':n<=20?'low':''; e.querySelector('u').style.width=Math.max(6,n)+'%';
+    e.lastChild.textContent=n+'%'; e.setAttribute('aria-label','Batería del iPad '+n+' por ciento'+(b.charging?', cargando':''));
+  };
+
   /* ---------- escáner OBD (solo en la app) ---------- */
   if(NATIVE){
     $('obdSet').hidden=false;
@@ -1504,8 +1563,8 @@ body.night .ctrl button.play{color:#020a12}
         oSet('oVolt', OBD.volt!=null?OBD.volt.toFixed(1):'--', OBD.volt!=null&&(OBD.volt<11.8||OBD.volt>15)?'warn':'');
         $('oOil').hidden=OBD.oil==null; if(OBD.oil!=null) oSet('oOil', Math.round(OBD.oil), OBD.oil>=125?'crit':OBD.oil>=115?'warn':'');
         $('oAtf').hidden=OBD.atf==null; if(OBD.atf!=null) oSet('oAtf', Math.round(OBD.atf), OBD.atf>=115?'crit':OBD.atf>=105?'warn':'');
-        $('oOdo').hidden=OBD.odo==null; if(OBD.odo!=null) oSet('oOdo', Math.round(OBD.odo).toLocaleString('es-CO'));
-        S.obdLiveAt=Date.now();
+        S.odoReal=OBD.odo!=null&&OBD.odo>1000;
+        if(OBD.dist!=null) S.obdLiveAt=Date.now();   // solo si esta versión de la app cuenta la distancia
         // gasolina real del sensor del tanque, promediada (el sensor salta con el movimiento)
         if(OBD.fuel!=null){ FLV.push(OBD.fuel); if(FLV.length>40) FLV.shift();
           var avg=FLV.reduce(function(a,b){return a+b;},0)/FLV.length;
@@ -1513,18 +1572,20 @@ body.night .ctrl button.play{color:#020a12}
           S.fuel=Math.max(0,Math.min(100,avg+cal))/100*TANK; S.fuelObdAt=Date.now(); }
         // distancia y gasolina gastada: contadores del iPad que siguen aunque la pantalla esté bloqueada
         if(OBD.dist!=null){
-          var last=JSON.parse(lsGet('obdLast')||'null');
-          if(last){ var dk=OBD.dist-last.d, df=(OBD.fuelUsed||0)-last.f;
-            if(dk>=0&&dk<1500&&df>=0&&df<120){
-              S.trip+=dk; if(MANT.odo!=null&&OBD.odo==null){ MANT.odo+=dk; if(dk>0.05) saveMant(); }
-              CONS.km+=dk; CONS.gal+=df/3.785;
-              if(OBD.fuel==null) S.fuel=Math.max(0,S.fuel-df/3.785);
-              if(CONS.km>=5&&CONS.gal>0){ S.kmgal=CONS.km/CONS.gal; S.kmgalReal=true; }
-              if(dk>0.05){ lsSet('cons',JSON.stringify({km:CONS.km,gal:CONS.gal})); saveCar(); } } }
-          lsSet('obdLast',JSON.stringify({d:OBD.dist,f:OBD.fuelUsed||0}));
+          var last=loadJ('obdLast',null), cur=JSON.stringify({d:OBD.dist,f:OBD.fuelUsed||0});
+          var dk=last?OBD.dist-last.d:0, df=last?(OBD.fuelUsed||0)-last.f:0;
+          if(!last||dk<0||dk>=1500||df<0||df>=120) lsSet('obdLast',cur);
+          else if(dk>=0.05){   // por tramos de 50 m, y cada tramo queda guardado
+            lsSet('obdLast',cur); addKm(dk);
+            CONS.km+=dk; CONS.gal+=df/3.785; lsSet('cons',JSON.stringify({km:CONS.km,gal:CONS.gal}));
+            if(OBD.fuel==null) S.fuel=Math.max(0,S.fuel-df/3.785);
+            if(CONS.km>=5&&CONS.gal>0){ S.kmgal=CONS.km/CONS.gal; S.kmgalReal=true; }
+            saveCar();
+          }
         }
         // kilometraje del carro para el mantenimiento
         if(OBD.odo!=null&&OBD.odo>1000){ if(MANT.odo==null||Math.abs(MANT.odo-OBD.odo)>=1){ MANT.odo=OBD.odo; MANT.items.forEach(function(it){if(it.last==null)it.last=OBD.odo;}); saveMant(); } }
+        $('oOdo').hidden=MANT.odo==null; if(MANT.odo!=null) oSet('oOdo', Math.round(MANT.odo).toLocaleString('es-CO'));
         // check engine
         CEL={mil:!!OBD.mil,dtc:OBD.dtc||[]}; renderAlertChip();
         renderCar();
@@ -1550,7 +1611,8 @@ body.night .ctrl button.play{color:#020a12}
     $('fuelCalReset').onclick=function(){ lsDel('fuelCal'); calMsg(); };
     $('obdForget').onclick=function(){nativePost({cmd:'obd.forget'});};
     nativePost({cmd:'obd.start'});
-    if(S.demo) setTimeout(function(){ if(S.demo) $('modeBtn').click(); },400);   // en la app, el GPS arranca solo
+    document.body.classList.add('native');
+    if(S.demo) setTimeout(function(){ if(S.demo){ $('modeBtn').click(); S.demo=false; S.speed=0; } },400);   // en la app, el GPS arranca solo
   }
 
   renderCar(); renderMusic(); net(); drawMap(); poll();
