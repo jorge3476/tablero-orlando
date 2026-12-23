@@ -34,6 +34,14 @@ final class OBDManager: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     private var values: [String: Double] = [:]
 
     private let savedKey = "obdPeripheral"
+
+    // Contadores que no se pierden: distancia (km) y gasolina gastada (litros), sumados aquí
+    // aunque la pantalla esté bloqueada o Waze esté encima. La página usa las diferencias.
+    private var distKm = UserDefaults.standard.double(forKey: "obdDistKm")
+    private var fuelL = UserDefaults.standard.double(forKey: "obdFuelL")
+    private var lastSpeedAt: Date?
+    private var lastMafAt: Date?
+    private var lastSave = Date()
     /// Servicios conocidos de escáneres ELM327 de bajo consumo, en orden de preferencia.
     private let knownServices = [
         CBUUID(string: "FFF0"), CBUUID(string: "FFE0"), CBUUID(string: "18F0"),
@@ -231,6 +239,8 @@ final class OBDManager: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         values.removeAll()
         dtcs = []
         dtcCount = nil
+        lastSpeedAt = nil
+        lastMafAt = nil
         mil = false
         run(["ATZ", "ATE0", "ATL0", "ATS0", "ATH0", "ATSP0"]) { [weak self] in
             self?.connectToCar()
@@ -382,9 +392,22 @@ final class OBDManager: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         misses[req.key] = 0
         let two: Double? = b.count >= 2 ? Double(a * 256 + b[1]) : nil
         switch cmd {
-        case "010D": values["speed"] = Double(a)
+        case "010D":
+            values["speed"] = Double(a)
+            let now = Date()
+            if let t = lastSpeedAt { distKm += Double(a) * min(5, now.timeIntervalSince(t)) / 3600 }
+            lastSpeedAt = now
+            saveCountersIfNeeded()
         case "010C": if let two { values["rpm"] = two / 4 }
-        case "0110": if let two { values["maf"] = two / 100 }
+        case "0110":
+            if let two {
+                let maf = two / 100                       // gramos de aire por segundo
+                values["maf"] = maf
+                let now = Date()
+                // gasolina = aire / 14,7 (mezcla ideal); 745 g por litro de gasolina
+                if let t = lastMafAt, (values["rpm"] ?? 1) > 0 { fuelL += maf / 14.7 / 745 * min(5, now.timeIntervalSince(t)) }
+                lastMafAt = now
+            }
         case "0105": values["coolant"] = Double(a - 40)
         case "012F": values["fuel"] = Double(a) * 100 / 255
         case "015C", "221154": values["oil"] = Double(a - 40)
@@ -444,6 +467,13 @@ final class OBDManager: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         dtcs = codes
     }
 
+    private func saveCountersIfNeeded() {
+        guard Date().timeIntervalSince(lastSave) > 20 else { return }
+        lastSave = Date()
+        UserDefaults.standard.set(distKm, forKey: "obdDistKm")
+        UserDefaults.standard.set(fuelL, forKey: "obdFuelL")
+    }
+
     // MARK: - Estado hacia la página
 
     private func fail(_ message: String) {
@@ -472,6 +502,8 @@ final class OBDManager: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
             for (k, v) in values { d[k] = v }
             d["mil"] = mil
             d["dtc"] = dtcs
+            d["dist"] = distKm
+            d["fuelUsed"] = fuelL
         }
         if state == "scanning" {
             let list = found.values.sorted {

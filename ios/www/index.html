@@ -356,6 +356,10 @@ body.night .ctrl button.play{color:#020a12}
   <p id="obdMsg">Conecta el escáner al carro, enciende el motor y toca Buscar.</p>
   <div class="row" style="justify-content:flex-start;margin-top:8px"><button class="btn" id="obdScan">Buscar escáner</button><button class="btn ghost" id="obdForget">Olvidar escáner</button></div>
   <div class="obdlist" id="obdList"></div>
+  <label for="fuelCalSel">Igualar la gasolina con la aguja del carro</label>
+  <p class="psub">Con el escáner conectado y el carro quieto, elige dónde está la aguja y toca Igualar.</p>
+  <div class="row" style="justify-content:flex-start;margin-top:6px"><select id="fuelCalSel"><option value="">Elige…</option><option value="12.5">1/8</option><option value="25">1/4</option><option value="37.5">3/8</option><option value="50">1/2</option><option value="62.5">5/8</option><option value="75">3/4</option><option value="87.5">7/8</option><option value="100">Lleno</option></select><button class="btn" id="fuelCalBtn">Igualar</button><button class="btn ghost" id="fuelCalReset">Quitar ajuste</button></div>
+  <p class="psub" id="fuelCalMsg"></p>
   </div>
 
   <h3>Documentos</h3>
@@ -475,7 +479,8 @@ body.night .ctrl button.play{color:#020a12}
       if (Math.random()<.12) target = [0,25,45,60,80][Math.floor(Math.random()*5)];
       S.speed += (target-S.speed)*.25;
     }
-    var km = S.speed/3600; S.trip += km; if(!(S.fuelObdAt&&Date.now()-S.fuelObdAt<60000)) S.fuel = Math.max(0,S.fuel - km/S.kmgal);
+    var obdLive=S.obdLiveAt&&Date.now()-S.obdLiveAt<15000;   // con escáner, la distancia la cuenta el iPad aparte
+    var km = obdLive?0:S.speed/3600; S.trip += km; if(!(S.fuelObdAt&&Date.now()-S.fuelObdAt<60000)) S.fuel = Math.max(0,S.fuel - km/S.kmgal);
     if (++tick % 15 === 0) saveCar();
     renderCar(); renderProgress(); drawMap();
   },1000);
@@ -1197,7 +1202,7 @@ body.night .ctrl button.play{color:#020a12}
   }
   setInterval(function(){
     if(!S.demo){
-      if(MANT.odo!=null){MANT.odo+=S.speed/3600; if(tk%20===0)saveMant();}
+      if(MANT.odo!=null&&!(S.obdLiveAt&&Date.now()-S.obdLiveAt<15000)){MANT.odo+=S.speed/3600; if(tk%20===0)saveMant();}
       if(S.speed>10){ if(!driving){driving=true; [sd,$('dlg'),cd].forEach(function(d){if(d.open)d.close();});} slowSecs=0; }
       else if(S.speed<3 && driving){ if(++slowSecs>=5){driving=false; if(pendingAlert)showAlerts();} }
     } else if(driving){ driving=false; }
@@ -1416,7 +1421,7 @@ body.night .ctrl button.play{color:#020a12}
   /* ======================================================
      Respaldo y restauración de datos
      ====================================================== */
-  var BK_KEYS=['helloName','cons','radio_v','radio_favs','musicSrc','clock24','tank','fuel','kmgal','plate','mainCity','night','docs','mant','favs','ppHidden','tt_key','tt_traffic','sp_cid'];
+  var BK_KEYS=['helloName','cons','fuelCal','radio_v','radio_favs','musicSrc','clock24','tank','fuel','kmgal','plate','mainCity','night','docs','mant','favs','ppHidden','tt_key','tt_traffic','sp_cid'];
   function bkMake(){var o={app:'tablero-orlando',v:1,fecha:new Date().toISOString(),datos:{}};BK_KEYS.forEach(function(k){var v=lsGet(k);if(v!==null)o.datos[k]=v;});return JSON.stringify(o);}
   function bkMsg(t){$('bkMsg').textContent=t;}
   function bkApply(txt){
@@ -1484,7 +1489,7 @@ body.night .ctrl button.play{color:#020a12}
   /* ---------- escáner OBD (solo en la app) ---------- */
   if(NATIVE){
     $('obdSet').hidden=false;
-    var OBD={state:'off'};
+    var OBD={state:'off'}, FLV=[];
     var CONS=(function(){ try{ var c=JSON.parse(lsGet('cons')||'null'); if(c) return {km:c.km,gal:c.gal,at:0,n:0}; }catch(e){} return {km:0,gal:0,at:0,n:0}; })();
     window.__consReset=function(){ CONS.km=0; CONS.gal=0; S.kmgalReal=false; lsDel('cons'); };
     function oSet(id,v,cls){ var e=$(id); e.querySelector('strong').textContent=v; e.className=cls||''; }
@@ -1500,13 +1505,24 @@ body.night .ctrl button.play{color:#020a12}
         $('oOil').hidden=OBD.oil==null; if(OBD.oil!=null) oSet('oOil', Math.round(OBD.oil), OBD.oil>=125?'crit':OBD.oil>=115?'warn':'');
         $('oAtf').hidden=OBD.atf==null; if(OBD.atf!=null) oSet('oAtf', Math.round(OBD.atf), OBD.atf>=115?'crit':OBD.atf>=105?'warn':'');
         $('oOdo').hidden=OBD.odo==null; if(OBD.odo!=null) oSet('oOdo', Math.round(OBD.odo).toLocaleString('es-CO'));
-        // gasolina real del sensor del tanque
-        if(OBD.fuel!=null){ S.fuel=OBD.fuel/100*TANK; S.fuelObdAt=Date.now(); }
-        // consumo real: flujo de aire del motor (MAF) y velocidad
-        if(OBD.maf!=null){ var now=Date.now(), dt=CONS.at?Math.min(5,(now-CONS.at)/1000):0; CONS.at=now;
-          CONS.gal += OBD.maf/14.7/745*dt/3.785; CONS.km += (OBD.speed||0)/3600*dt;
-          if(CONS.km>=5&&CONS.gal>0){ S.kmgal=CONS.km/CONS.gal; S.kmgalReal=true; }
-          if(++CONS.n%30===0){ lsSet('cons',JSON.stringify({km:CONS.km,gal:CONS.gal})); saveCar(); } }
+        S.obdLiveAt=Date.now();
+        // gasolina real del sensor del tanque, promediada (el sensor salta con el movimiento)
+        if(OBD.fuel!=null){ FLV.push(OBD.fuel); if(FLV.length>40) FLV.shift();
+          var avg=FLV.reduce(function(a,b){return a+b;},0)/FLV.length;
+          var cal=parseFloat(lsGet('fuelCal')||'0')||0;
+          S.fuel=Math.max(0,Math.min(100,avg+cal))/100*TANK; S.fuelObdAt=Date.now(); }
+        // distancia y gasolina gastada: contadores del iPad que siguen aunque la pantalla esté bloqueada
+        if(OBD.dist!=null){
+          var last=JSON.parse(lsGet('obdLast')||'null');
+          if(last){ var dk=OBD.dist-last.d, df=(OBD.fuelUsed||0)-last.f;
+            if(dk>=0&&dk<1500&&df>=0&&df<120){
+              S.trip+=dk; if(MANT.odo!=null&&OBD.odo==null){ MANT.odo+=dk; if(dk>0.05) saveMant(); }
+              CONS.km+=dk; CONS.gal+=df/3.785;
+              if(OBD.fuel==null) S.fuel=Math.max(0,S.fuel-df/3.785);
+              if(CONS.km>=5&&CONS.gal>0){ S.kmgal=CONS.km/CONS.gal; S.kmgalReal=true; }
+              if(dk>0.05){ lsSet('cons',JSON.stringify({km:CONS.km,gal:CONS.gal})); saveCar(); } } }
+          lsSet('obdLast',JSON.stringify({d:OBD.dist,f:OBD.fuelUsed||0}));
+        }
         // kilometraje del carro para el mantenimiento
         if(OBD.odo!=null&&OBD.odo>1000){ if(MANT.odo==null||Math.abs(MANT.odo-OBD.odo)>=1){ MANT.odo=OBD.odo; MANT.items.forEach(function(it){if(it.last==null)it.last=OBD.odo;}); saveMant(); } }
         // check engine
@@ -1526,6 +1542,12 @@ body.night .ctrl button.play{color:#020a12}
       });
     };
     $('obdScan').onclick=function(){nativePost({cmd:'obd.scan'});};
+    function calMsg(){ var c=parseFloat(lsGet('fuelCal')||'0')||0; $('fuelCalMsg').textContent=c?('Ajuste actual: '+(c>0?'+':'')+c.toFixed(0)+' % sobre lo que reporta el sensor.'):'Sin ajuste.'; }
+    calMsg();
+    $('fuelCalBtn').onclick=function(){ var v=parseFloat($('fuelCalSel').value); if(isNaN(v)) return;
+      if(!FLV.length){ $('fuelCalMsg').textContent='Conecta el escáner primero.'; return; }
+      var avg=FLV.reduce(function(a,b){return a+b;},0)/FLV.length; lsSet('fuelCal',String(Math.round(v-avg))); calMsg(); };
+    $('fuelCalReset').onclick=function(){ lsDel('fuelCal'); calMsg(); };
     $('obdForget').onclick=function(){nativePost({cmd:'obd.forget'});};
     nativePost({cmd:'obd.start'});
     if(S.demo) setTimeout(function(){ if(S.demo) $('modeBtn').click(); },400);   // en la app, el GPS arranca solo
